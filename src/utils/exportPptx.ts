@@ -1,4 +1,4 @@
-import PptxGenJS from 'pptxgenjs';
+import type PptxGenJSType from 'pptxgenjs';
 import type { FiveSReport, PhotoItem } from '../types/report';
 import { formatFileThaiDate, formatTemplateBuddhistDate } from './dateUtils';
 import { getRotatedDataUrl } from './imageUtils';
@@ -7,7 +7,7 @@ import { getRotatedDataUrl } from './imageUtils';
  * Computes object-contain or object-cover fitted placement inside a PPTX slide box (inches)
  */
 async function addPhotoToSlide(
-  slide: PptxGenJS.Slide,
+  slide: PptxGenJSType.Slide,
   photo: PhotoItem | null,
   boxX: number,
   boxY: number,
@@ -66,6 +66,7 @@ export async function downloadReportsPptx(
 ): Promise<void> {
   if (reports.length === 0) return;
 
+  const { default: PptxGenJS } = await import('pptxgenjs');
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_WIDE'; // 13.333 x 7.5 inches (16:9)
   pptx.author = '5S Report System';
