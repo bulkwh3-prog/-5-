@@ -1,0 +1,6 @@
+{
+  "name": "ระบบบันทึกรายงาน 5ส (ก่อน-หลังปรับปรุง)",
+  "description": "โปรแกรมบันทึกรายงานการทำความสะอาดพื้นที่ 5ส พร้อมแนบรูปถ่ายก่อนและหลังปรับปรุง ระบุตำแหน่งพื้นที่ ลงวันที่อัตโนมัติ และส่งออกเป็นรูปภาพ PDF หรือ PowerPoint ตามแบบฟอร์ม F-5S-SDT-02",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
