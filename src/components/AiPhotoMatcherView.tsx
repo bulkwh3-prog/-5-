@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   CalendarCheck,
   Check,
+  Download,
   Edit3,
   FileSpreadsheet,
   Images,
@@ -73,6 +74,10 @@ interface AiPhotoMatcherViewProps {
   };
   onOpenInEditor: (report: FiveSReport) => void;
   onSaveReports: (reports: FiveSReport[]) => Promise<void>;
+  onDownloadAllPng: (
+    reports: FiveSReport[],
+    onProgress?: (current: number, total: number) => void
+  ) => Promise<void>;
   onDownloadPptx: (reports: FiveSReport[]) => Promise<void>;
   onPrintBatch: (reports: FiveSReport[]) => void;
   onNotify: (message: string, type?: 'success' | 'error') => void;
@@ -84,6 +89,7 @@ export const AiPhotoMatcherView: React.FC<AiPhotoMatcherViewProps> = ({
   templateMeta,
   onOpenInEditor,
   onSaveReports,
+  onDownloadAllPng,
   onDownloadPptx,
   onPrintBatch,
   onNotify,
@@ -96,6 +102,7 @@ export const AiPhotoMatcherView: React.FC<AiPhotoMatcherViewProps> = ({
   const [isPreparingFiles, setIsPreparingFiles] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isSavingAll, setIsSavingAll] = useState(false);
+  const [pngProgress, setPngProgress] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [pairs, setPairs] = useState<MatchedDraftPair[]>([]);
@@ -186,7 +193,7 @@ export const AiPhotoMatcherView: React.FC<AiPhotoMatcherViewProps> = ({
     try {
       const payloadImages = await Promise.all(
         photos.map(async (photo, index) => {
-          const thumb = await createAiThumbnail(photo.dataUrl, 768);
+          const thumb = await createAiThumbnail(photo.dataUrl, 640);
           return {
             index,
             mimeType: thumb.mimeType,
@@ -197,14 +204,60 @@ export const AiPhotoMatcherView: React.FC<AiPhotoMatcherViewProps> = ({
 
       const response = await fetch('/api/match-photos', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
         body: JSON.stringify({
           images: payloadImages,
           defaultArea: defaultArea.trim(),
         }),
       });
 
-      const data = (await response.json()) as ApiMatchResponse;
+      const contentType = response.headers.get('content-type') || '';
+      const rawText = await response.text();
+      let data: ApiMatchResponse | null = null;
+
+      if (contentType.includes('application/json') || rawText.trim().startsWith('{')) {
+        try {
+          data = JSON.parse(rawText) as ApiMatchResponse;
+        } catch {
+          data = null;
+        }
+      }
+
+      if (!data) {
+        if (response.status === 413) {
+          throw new Error(
+            'ขนาดไฟล์รูปภาพรวมใหญ่เกินไป กรุณาลดจำนวนรูปภาพต่อครั้งแล้วลองใหม่'
+          );
+        }
+        if (response.status === 502 || response.status === 504) {
+          throw new Error(
+            'การวิเคราะห์ใช้เวลานานเกินกำหนด กรุณาลองใหม่อีกครั้งหรือลดจำนวนรูปต่อรอบ'
+          );
+        }
+        const isCookieRedirect =
+          response.redirected ||
+          response.url.includes('__cookie_check') ||
+          rawText.includes('__cookie_check');
+        if (isCookieRedirect) {
+          throw new Error(
+            'เซสชันการยืนยันตัวตนหมดอายุหรือเบราว์เซอร์บล็อกคุกกี้ กรุณารีเฟรชหน้าเว็บ (F5) หรือเปิดในแท็บใหม่แล้วลองอีกครั้ง'
+          );
+        }
+        const isSpaHtml = rawText.includes('ระบบบันทึกรายงาน 5ส');
+        if (isSpaHtml) {
+          throw new Error(
+            `โหมดที่เปิดอยู่ (${window.location.host}) ยังไม่ได้เชื่อมต่อเซิร์ฟเวอร์ API (HTTP ${response.status}) กรุณารีเฟรชหน้าเว็บหรือเปิดผ่านลิงก์หลักของแอปอีกครั้ง`
+          );
+        }
+        throw new Error(
+          `ไม่สามารถเชื่อมต่อบริการ AI ได้ (HTTP ${response.status}, ${contentType || 'unknown'}) กรุณารีเฟรชหน้าเว็บแล้วลองใหม่อีกครั้ง`
+        );
+      }
+
       if (!response.ok) {
         throw new Error(data.error || 'ไม่สามารถวิเคราะห์รูปภาพด้วย AI ได้');
       }
@@ -640,8 +693,34 @@ export const AiPhotoMatcherView: React.FC<AiPhotoMatcherViewProps> = ({
               </button>
               <button
                 type="button"
+                onClick={async () => {
+                  const all = getAllReports();
+                  if (all.length === 0) return;
+                  setPngProgress(`0/${all.length}`);
+                  try {
+                    await onDownloadAllPng(all, (current, total) => {
+                      setPngProgress(`${current}/${total}`);
+                    });
+                  } finally {
+                    setPngProgress(null);
+                  }
+                }}
+                disabled={pngProgress !== null}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 tabular-nums"
+              >
+                {pngProgress !== null ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#002060]" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 text-[#002060]" />
+                )}
+                {pngProgress !== null
+                  ? `กำลังบันทึก PNG (${pngProgress})`
+                  : `บันทึก PNG ทุกรูป (${pairs.length})`}
+              </button>
+              <button
+                type="button"
                 onClick={() => void onDownloadPptx(getAllReports())}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap tabular-nums"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-[#002060]" />
                 ส่งออก PowerPoint ({pairs.length} สไลด์)

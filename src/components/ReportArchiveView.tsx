@@ -4,6 +4,7 @@ import {
   Edit3,
   FileSpreadsheet,
   FolderOpen,
+  Loader2,
   Plus,
   Printer,
   Search,
@@ -19,7 +20,12 @@ interface ReportArchiveViewProps {
   onEdit: (report: FiveSReport) => void;
   onCreateNew: () => void;
   onDelete: (id: string) => Promise<void>;
+  onClearAll: () => Promise<void>;
   onDownloadPng: (report: FiveSReport) => Promise<void>;
+  onDownloadAllPng: (
+    reports: FiveSReport[],
+    onProgress?: (current: number, total: number) => void
+  ) => Promise<void>;
   onDownloadPptx: (reports: FiveSReport[]) => Promise<void>;
   onPrintBatch: (reports: FiveSReport[]) => void;
 }
@@ -30,14 +36,18 @@ export const ReportArchiveView: React.FC<ReportArchiveViewProps> = ({
   onEdit,
   onCreateNew,
   onDelete,
+  onClearAll,
   onDownloadPng,
+  onDownloadAllPng,
   onDownloadPptx,
   onPrintBatch,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [pillarFilter, setPillarFilter] = useState<string>('ทั้งหมด');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pngProgress, setPngProgress] = useState<string | null>(null);
 
   const filteredReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -71,6 +81,20 @@ export const ReportArchiveView: React.FC<ReportArchiveViewProps> = ({
       await onDownloadPptx(filteredReports);
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleBatchPng = async () => {
+    if (filteredReports.length === 0) return;
+    setBusyId('batch-png');
+    setPngProgress(`0/${filteredReports.length}`);
+    try {
+      await onDownloadAllPng(filteredReports, (current, total) => {
+        setPngProgress(`${current}/${total}`);
+      });
+    } finally {
+      setBusyId(null);
+      setPngProgress(null);
     }
   };
 
@@ -128,25 +152,86 @@ export const ReportArchiveView: React.FC<ReportArchiveViewProps> = ({
           </div>
         </div>
 
-        {filteredReports.length > 0 && (
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleBatchPptx}
-              disabled={busyId === 'batch'}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-[#002060]" />
-              รวมเป็น PowerPoint ({filteredReports.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => onPrintBatch(filteredReports)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Printer className="w-4 h-4 text-slate-600" />
-              พิมพ์ทั้งหมด
-            </button>
+        {reports.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {filteredReports.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleBatchPng}
+                  disabled={busyId === 'batch-png'}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#002060] hover:bg-[#00184a] rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 tabular-nums"
+                >
+                  {busyId === 'batch-png' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  {busyId === 'batch-png'
+                    ? `กำลังบันทึก PNG (${pngProgress})`
+                    : `บันทึก PNG ทุกรูป (${filteredReports.length})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBatchPptx}
+                  disabled={busyId === 'batch'}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 tabular-nums"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-[#002060]" />
+                  รวมเป็น PowerPoint ({filteredReports.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onPrintBatch(filteredReports)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Printer className="w-4 h-4 text-slate-600" />
+                  พิมพ์ทั้งหมด
+                </button>
+              </>
+            )}
+
+            {confirmClearAll ? (
+              <div className="inline-flex items-center gap-1.5 pl-2 border-l border-slate-200">
+                <button
+                  type="button"
+                  disabled={busyId === 'clear-all'}
+                  onClick={async () => {
+                    setBusyId('clear-all');
+                    try {
+                      await onClearAll();
+                      setConfirmClearAll(false);
+                    } finally {
+                      setBusyId(null);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 tabular-nums"
+                >
+                  {busyId === 'clear-all' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  ยืนยันล้างทั้งหมด ({reports.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(false)}
+                  className="px-2.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer whitespace-nowrap"
+                >
+                  ยกเลิก
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Trash2 className="w-4 h-4 text-red-600" />
+                ล้างรายการทั้งหมด
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -107,7 +107,7 @@ export async function createAiThumbnail(
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(img, 0, 0, width, height);
-  const compactUrl = canvas.toDataURL('image/jpeg', 0.72);
+  const compactUrl = canvas.toDataURL('image/jpeg', 0.68);
   const base64 = compactUrl.split(',')[1] || '';
   return { mimeType: 'image/jpeg', data: base64 };
 }

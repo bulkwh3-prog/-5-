@@ -1,8 +1,9 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,9 +52,13 @@ function createAiClient(): GoogleGenAI {
 
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT = Number(process.env.DEFAULT_APP_PORT) || 3000;
 
-  app.use(express.json({ limit: '35mb' }));
+  app.use(express.json({ limit: '25mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true });
+  });
 
   app.post('/api/match-photos', async (req, res) => {
     try {
@@ -137,80 +142,100 @@ async function startServer() {
         });
       }
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: { parts },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              pairs: {
-                type: Type.ARRAY,
-                description: 'รายการคู่รูปภาพก่อน-หลังปรับปรุงที่จับคู่ได้',
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    beforeIndex: {
-                      type: Type.INTEGER,
-                      description: 'หมายเลขรูปภาพก่อนปรับปรุง (0-based)',
-                    },
-                    afterIndex: {
-                      type: Type.INTEGER,
-                      description: 'หมายเลขรูปภาพหลังปรับปรุง (0-based)',
-                    },
-                    pillar: {
-                      type: Type.STRING,
-                      description:
-                        'หัวข้อ 5ส เช่น สะสาง, สะดวก, สะอาด, สุขลักษณะ, สร้างนิสัย',
-                    },
-                    area: {
-                      type: Type.STRING,
-                      description: 'ชื่อพื้นที่หรือจุดที่ดำเนินการ',
-                    },
-                    improvement: {
-                      type: Type.STRING,
-                      description: 'รายละเอียดการปรับปรุง/ทำความสะอาดสั้นๆ',
-                    },
-                    benefit: {
-                      type: Type.STRING,
-                      description: 'ประโยชน์ที่ได้รับจากการปรับปรุง',
-                    },
-                    reason: {
-                      type: Type.STRING,
-                      description:
-                        'เหตุผลสั้นๆ ที่จับคู่สองรูปนี้และแยกก่อน-หลัง',
+      let response;
+      const maxAttempts = 3;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          response = await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: { parts },
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  pairs: {
+                    type: Type.ARRAY,
+                    description: 'รายการคู่รูปภาพก่อน-หลังปรับปรุงที่จับคู่ได้',
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        beforeIndex: {
+                          type: Type.INTEGER,
+                          description: 'หมายเลขรูปภาพก่อนปรับปรุง (0-based)',
+                        },
+                        afterIndex: {
+                          type: Type.INTEGER,
+                          description: 'หมายเลขรูปภาพหลังปรับปรุง (0-based)',
+                        },
+                        pillar: {
+                          type: Type.STRING,
+                          description:
+                            'หัวข้อ 5ส เช่น สะสาง, สะดวก, สะอาด, สุขลักษณะ, สร้างนิสัย',
+                        },
+                        area: {
+                          type: Type.STRING,
+                          description: 'ชื่อพื้นที่หรือจุดที่ดำเนินการ',
+                        },
+                        improvement: {
+                          type: Type.STRING,
+                          description: 'รายละเอียดการปรับปรุง/ทำความสะอาดสั้นๆ',
+                        },
+                        benefit: {
+                          type: Type.STRING,
+                          description: 'ประโยชน์ที่ได้รับจากการปรับปรุง',
+                        },
+                        reason: {
+                          type: Type.STRING,
+                          description:
+                            'เหตุผลสั้นๆ ที่จับคู่สองรูปนี้และแยกก่อน-หลัง',
+                        },
+                      },
+                      required: [
+                        'beforeIndex',
+                        'afterIndex',
+                        'pillar',
+                        'area',
+                        'improvement',
+                        'benefit',
+                        'reason',
+                      ],
                     },
                   },
-                  required: [
-                    'beforeIndex',
-                    'afterIndex',
-                    'pillar',
-                    'area',
-                    'improvement',
-                    'benefit',
-                    'reason',
-                  ],
+                  unmatchedIndices: {
+                    type: Type.ARRAY,
+                    description: 'หมายเลขรูปภาพที่ไม่สามารถจับคู่ได้',
+                    items: {
+                      type: Type.INTEGER,
+                    },
+                  },
+                  unmatchedReason: {
+                    type: Type.STRING,
+                    description: 'หมายเหตุสั้นๆ สำหรับรูปที่จับคู่ไม่ได้ (ถ้ามี)',
+                  },
                 },
-              },
-              unmatchedIndices: {
-                type: Type.ARRAY,
-                description: 'หมายเลขรูปภาพที่ไม่สามารถจับคู่ได้',
-                items: {
-                  type: Type.INTEGER,
-                },
-              },
-              unmatchedReason: {
-                type: Type.STRING,
-                description: 'หมายเหตุสั้นๆ สำหรับรูปที่จับคู่ไม่ได้ (ถ้ามี)',
+                required: ['pairs', 'unmatchedIndices'],
               },
             },
-            required: ['pairs', 'unmatchedIndices'],
-          },
-        },
-      });
+          });
+          break;
+        } catch (err: unknown) {
+          const e = err as { status?: number; message?: string };
+          const isTransient =
+            e?.status === 503 ||
+            e?.status === 500 ||
+            String(e?.message || '').includes('UNAVAILABLE') ||
+            String(e?.message || '').includes('high demand');
+          if (isTransient && attempt < maxAttempts) {
+            await new Promise((r) => setTimeout(r, attempt * 1500));
+            continue;
+          }
+          throw err;
+        }
+      }
 
-      const rawText = (response.text ?? '').trim();
+      const rawText = (response?.text ?? '').trim();
       if (!rawText) {
         res.status(502).json({
           error: 'AI ไม่ได้ส่งผลลัพธ์กลับมา กรุณาลองใหม่อีกครั้ง',
@@ -301,13 +326,59 @@ async function startServer() {
         return;
       }
 
+      if (
+        status === 503 ||
+        rawMessage.includes('UNAVAILABLE') ||
+        rawMessage.includes('high demand')
+      ) {
+        res.status(503).json({
+          error:
+            'บริการ AI มีผู้ใช้งานหนาแน่นชั่วคราว กรุณารอสักครู่แล้วกดวิเคราะห์ใหม่อีกครั้ง',
+        });
+        return;
+      }
+
       res.status(status >= 400 && status < 600 ? status : 500).json({
         error: rawMessage,
       });
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  // Never let unknown /api/* requests fall through to HTML SPA fallback
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'ไม่พบเส้นทาง API ที่ร้องขอ' });
+  });
+
+  // Ensure JSON parse / payload-too-large errors return JSON instead of Express HTML
+  app.use(
+    (
+      err: { status?: number; type?: string; message?: string },
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (req.path.startsWith('/api/')) {
+        if (err?.type === 'entity.too.large' || err?.status === 413) {
+          res.status(413).json({
+            error: 'ขนาดรูปภาพรวมใหญ่เกินไป กรุณาลดจำนวนรูปต่อครั้งแล้วลองใหม่',
+          });
+          return;
+        }
+        res.status(err?.status || 500).json({
+          error: err?.message || 'เกิดข้อผิดพลาดที่เซิร์ฟเวอร์',
+        });
+        return;
+      }
+      next(err);
+    }
+  );
+
+  const distPath = path.resolve(__dirname, 'dist');
+  const isDev =
+    process.env.NODE_ENV === 'development' ||
+    (process.env.NODE_ENV !== 'production' && !fs.existsSync(path.join(distPath, 'index.html')));
+
+  if (isDev) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -319,7 +390,6 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));

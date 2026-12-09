@@ -267,17 +267,49 @@ export async function renderReportToPngDataUrl(report: FiveSReport): Promise<str
   return canvas.toDataURL('image/png');
 }
 
-export async function downloadReportPng(report: FiveSReport): Promise<void> {
-  const dataUrl = await renderReportToPngDataUrl(report);
+function triggerDataUrlDownload(dataUrl: string, filename: string): void {
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+function buildPngFilename(report: FiveSReport, indexPrefix?: number): string {
   const safeArea = (report.area || 'พื้นที่5ส')
     .trim()
     .replace(/[\\/:*?"<>|]+/g, '_')
     .slice(0, 32);
   const datePart = formatFileThaiDate(report.dateIso);
-  const link = document.createElement('a');
-  link.href = dataUrl;
-  link.download = `รายงาน5ส_${safeArea}_${datePart}.png`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  if (typeof indexPrefix === 'number') {
+    const seq = String(indexPrefix).padStart(2, '0');
+    return `${seq}_รายงาน5ส_${safeArea}_${datePart}.png`;
+  }
+  return `รายงาน5ส_${safeArea}_${datePart}.png`;
+}
+
+export async function downloadReportPng(report: FiveSReport): Promise<void> {
+  const dataUrl = await renderReportToPngDataUrl(report);
+  triggerDataUrlDownload(dataUrl, buildPngFilename(report));
+}
+
+export async function downloadAllReportsPng(
+  reports: FiveSReport[],
+  onProgress?: (current: number, total: number) => void
+): Promise<void> {
+  if (reports.length === 0) return;
+
+  for (let i = 0; i < reports.length; i++) {
+    onProgress?.(i + 1, reports.length);
+    const dataUrl = await renderReportToPngDataUrl(reports[i]);
+    const filename = buildPngFilename(
+      reports[i],
+      reports.length > 1 ? i + 1 : undefined
+    );
+    triggerDataUrlDownload(dataUrl, filename);
+    if (i < reports.length - 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+    }
+  }
 }

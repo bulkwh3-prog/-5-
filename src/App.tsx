@@ -12,9 +12,14 @@ import {
 } from 'lucide-react';
 import type { FiveSReport } from './types/report';
 import { getTodayIsoDate } from './utils/dateUtils';
-import { downloadReportPng } from './utils/exportPng';
+import { downloadAllReportsPng, downloadReportPng } from './utils/exportPng';
 import { downloadReportsPptx } from './utils/exportPptx';
-import { deleteReport, listReports, saveReport } from './utils/storage';
+import {
+  clearAllReports,
+  deleteReport,
+  listReports,
+  saveReport,
+} from './utils/storage';
 import { ReportSlidePreview } from './components/ReportSlidePreview';
 import { ReportFormPanel } from './components/ReportFormPanel';
 import { ReportArchiveView } from './components/ReportArchiveView';
@@ -167,6 +172,26 @@ export default function App() {
     }
   };
 
+  const handleDownloadAllPng = async (
+    targets: FiveSReport[],
+    onProgress?: (current: number, total: number) => void
+  ) => {
+    if (targets.length === 0) return;
+    setIsExportingPng(true);
+    try {
+      await downloadAllReportsPng(targets, onProgress);
+      notify(
+        targets.length > 1
+          ? `บันทึกรูปภาพ PNG ครบทั้งหมด ${targets.length} รูปเรียบร้อยแล้ว`
+          : 'ดาวน์โหลดไฟล์รูปภาพ PNG เรียบร้อยแล้ว'
+      );
+    } catch {
+      notify('ไม่สามารถบันทึกไฟล์รูปภาพ PNG ทั้งหมดได้', 'error');
+    } finally {
+      setIsExportingPng(false);
+    }
+  };
+
   const handleDownloadPptx = async (targets: FiveSReport[] = [report]) => {
     setIsExportingPptx(true);
     try {
@@ -203,6 +228,16 @@ export default function App() {
       notify('ลบรายงานออกจากคลังแล้ว');
     } catch {
       notify('ไม่สามารถลบรายงานได้', 'error');
+    }
+  };
+
+  const handleClearAllArchive = async () => {
+    try {
+      await clearAllReports();
+      setSavedReports([]);
+      notify('ล้างรายการทั้งหมดออกจากคลังเรียบร้อยแล้ว');
+    } catch {
+      notify('ไม่สามารถล้างรายการทั้งหมดได้', 'error');
     }
   };
 
@@ -426,6 +461,7 @@ export default function App() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onSaveReports={handleSaveBatchReports}
+            onDownloadAllPng={handleDownloadAllPng}
             onDownloadPptx={handleDownloadPptx}
             onPrintBatch={handlePrintSlides}
             onNotify={notify}
@@ -448,7 +484,9 @@ export default function App() {
               onEdit={handleEditFromArchive}
               onCreateNew={handleCreateNew}
               onDelete={handleDeleteFromArchive}
+              onClearAll={handleClearAllArchive}
               onDownloadPng={handleDownloadPng}
+              onDownloadAllPng={handleDownloadAllPng}
               onDownloadPptx={handleDownloadPptx}
               onPrintBatch={handlePrintSlides}
             />

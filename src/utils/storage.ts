@@ -59,3 +59,15 @@ export async function deleteReport(id: string): Promise<void> {
     tx.onerror = () => reject(tx.error ?? new Error('ไม่สามารถลบรายงานได้'));
   });
 }
+
+export async function clearAllReports(): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    store.clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () =>
+      reject(tx.error ?? new Error('ไม่สามารถล้างรายการทั้งหมดได้'));
+  });
+}
