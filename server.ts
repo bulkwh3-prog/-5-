@@ -142,102 +142,122 @@ async function startServer() {
         });
       }
 
+      const responseSchema = {
+        type: Type.OBJECT,
+        properties: {
+          pairs: {
+            type: Type.ARRAY,
+            description: 'รายการคู่รูปภาพก่อน-หลังปรับปรุงที่จับคู่ได้',
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                beforeIndex: {
+                  type: Type.INTEGER,
+                  description: 'หมายเลขรูปภาพก่อนปรับปรุง (0-based)',
+                },
+                afterIndex: {
+                  type: Type.INTEGER,
+                  description: 'หมายเลขรูปภาพหลังปรับปรุง (0-based)',
+                },
+                pillar: {
+                  type: Type.STRING,
+                  description:
+                    'หัวข้อ 5ส เช่น สะสาง, สะดวก, สะอาด, สุขลักษณะ, สร้างนิสัย',
+                },
+                area: {
+                  type: Type.STRING,
+                  description: 'ชื่อพื้นที่หรือจุดที่ดำเนินการ',
+                },
+                improvement: {
+                  type: Type.STRING,
+                  description: 'รายละเอียดการปรับปรุง/ทำความสะอาดสั้นๆ',
+                },
+                benefit: {
+                  type: Type.STRING,
+                  description: 'ประโยชน์ที่ได้รับจากการปรับปรุง',
+                },
+                reason: {
+                  type: Type.STRING,
+                  description: 'เหตุผลสั้นๆ ที่จับคู่สองรูปนี้และแยกก่อน-หลัง',
+                },
+              },
+              required: [
+                'beforeIndex',
+                'afterIndex',
+                'pillar',
+                'area',
+                'improvement',
+                'benefit',
+                'reason',
+              ],
+            },
+          },
+          unmatchedIndices: {
+            type: Type.ARRAY,
+            description: 'หมายเลขรูปภาพที่ไม่สามารถจับคู่ได้',
+            items: {
+              type: Type.INTEGER,
+            },
+          },
+          unmatchedReason: {
+            type: Type.STRING,
+            description: 'หมายเหตุสั้นๆ สำหรับรูปที่จับคู่ไม่ได้ (ถ้ามี)',
+          },
+        },
+        required: ['pairs', 'unmatchedIndices'],
+      };
+
+      const attempts: Array<{ model: string; useLowThinking: boolean }> = [
+        { model: 'gemini-4-hydrogen', useLowThinking: true },
+        { model: 'gemini-4-hydrogen', useLowThinking: true },
+        { model: 'gemini-3.1-flash-lite', useLowThinking: false },
+      ];
+
       let response;
-      const maxAttempts = 3;
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let lastError: unknown = null;
+
+      for (let i = 0; i < attempts.length; i++) {
+        const current = attempts[i];
         try {
           response = await ai.models.generateContent({
-            model: 'gemini-4-hydrogen',
+            model: current.model,
             contents: { parts },
             config: {
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              ...(current.useLowThinking
+                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                : {}),
               responseMimeType: 'application/json',
-              responseSchema: {
-                type: Type.OBJECT,
-                properties: {
-                  pairs: {
-                    type: Type.ARRAY,
-                    description: 'รายการคู่รูปภาพก่อน-หลังปรับปรุงที่จับคู่ได้',
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        beforeIndex: {
-                          type: Type.INTEGER,
-                          description: 'หมายเลขรูปภาพก่อนปรับปรุง (0-based)',
-                        },
-                        afterIndex: {
-                          type: Type.INTEGER,
-                          description: 'หมายเลขรูปภาพหลังปรับปรุง (0-based)',
-                        },
-                        pillar: {
-                          type: Type.STRING,
-                          description:
-                            'หัวข้อ 5ส เช่น สะสาง, สะดวก, สะอาด, สุขลักษณะ, สร้างนิสัย',
-                        },
-                        area: {
-                          type: Type.STRING,
-                          description: 'ชื่อพื้นที่หรือจุดที่ดำเนินการ',
-                        },
-                        improvement: {
-                          type: Type.STRING,
-                          description: 'รายละเอียดการปรับปรุง/ทำความสะอาดสั้นๆ',
-                        },
-                        benefit: {
-                          type: Type.STRING,
-                          description: 'ประโยชน์ที่ได้รับจากการปรับปรุง',
-                        },
-                        reason: {
-                          type: Type.STRING,
-                          description:
-                            'เหตุผลสั้นๆ ที่จับคู่สองรูปนี้และแยกก่อน-หลัง',
-                        },
-                      },
-                      required: [
-                        'beforeIndex',
-                        'afterIndex',
-                        'pillar',
-                        'area',
-                        'improvement',
-                        'benefit',
-                        'reason',
-                      ],
-                    },
-                  },
-                  unmatchedIndices: {
-                    type: Type.ARRAY,
-                    description: 'หมายเลขรูปภาพที่ไม่สามารถจับคู่ได้',
-                    items: {
-                      type: Type.INTEGER,
-                    },
-                  },
-                  unmatchedReason: {
-                    type: Type.STRING,
-                    description: 'หมายเหตุสั้นๆ สำหรับรูปที่จับคู่ไม่ได้ (ถ้ามี)',
-                  },
-                },
-                required: ['pairs', 'unmatchedIndices'],
-              },
+              responseSchema,
             },
           });
+          lastError = null;
           break;
         } catch (err: unknown) {
+          lastError = err;
           const e = err as { status?: number; message?: string };
-          const isTransient =
+          const msg = String(e?.message || '');
+          const isRetryable =
             e?.status === 503 ||
             e?.status === 500 ||
-            String(e?.message || '').includes('UNAVAILABLE') ||
-            String(e?.message || '').includes('high demand');
-          if (isTransient && attempt < maxAttempts) {
-            await new Promise((r) => setTimeout(r, attempt * 1500));
+            e?.status === 429 ||
+            msg.includes('UNAVAILABLE') ||
+            msg.includes('high demand') ||
+            msg.includes('overloaded');
+          if (isRetryable && i < attempts.length - 1) {
+            await new Promise((r) => setTimeout(r, 1200));
             continue;
           }
           throw err;
         }
       }
 
+      if (lastError) {
+        throw lastError;
+      }
+
       const rawText = (response?.text ?? '').trim();
       if (!rawText) {
-        res.status(502).json({
+        res.status(500).json({
           error: 'AI ไม่ได้ส่งผลลัพธ์กลับมา กรุณาลองใหม่อีกครั้ง',
         });
         return;
@@ -268,7 +288,10 @@ async function startServer() {
             validPairs.push({
               beforeIndex: b,
               afterIndex: a,
-              pillar: typeof p.pillar === 'string' && p.pillar.trim() ? p.pillar.trim() : 'สะอาด',
+              pillar:
+                typeof p.pillar === 'string' && p.pillar.trim()
+                  ? p.pillar.trim()
+                  : 'สะอาด',
               area:
                 typeof p.area === 'string' && p.area.trim()
                   ? p.area.trim()
@@ -304,14 +327,18 @@ async function startServer() {
       const errObj = error as { status?: number; message?: string };
       const status = typeof errObj?.status === 'number' ? errObj.status : 500;
       const rawMessage =
-        error instanceof Error ? error.message : 'เกิดข้อผิดพลาดในการวิเคราะห์รูปภาพ';
+        error instanceof Error
+          ? error.message
+          : 'เกิดข้อผิดพลาดในการวิเคราะห์รูปภาพ';
 
+      // Note: Avoid returning HTTP 403/502/503/504 because the reverse proxy
+      // intercepts those status codes and replaces JSON with HTML error pages.
       if (
         status === 403 ||
         rawMessage.includes('PERMISSION_DENIED') ||
         rawMessage.includes('API_KEY_INVALID')
       ) {
-        res.status(403).json({
+        res.status(401).json({
           error:
             'API Key ไม่ถูกต้องหรือไม่มีสิทธิ์ใช้งาน กรุณาตรวจสอบใน Settings > Secrets',
         });
@@ -331,14 +358,21 @@ async function startServer() {
         rawMessage.includes('UNAVAILABLE') ||
         rawMessage.includes('high demand')
       ) {
-        res.status(503).json({
+        res.status(500).json({
           error:
             'บริการ AI มีผู้ใช้งานหนาแน่นชั่วคราว กรุณารอสักครู่แล้วกดวิเคราะห์ใหม่อีกครั้ง',
         });
         return;
       }
 
-      res.status(status >= 400 && status < 600 ? status : 500).json({
+      const safeStatus =
+        status >= 400 &&
+        status < 500 &&
+        status !== 403
+          ? status
+          : 500;
+
+      res.status(safeStatus).json({
         error: rawMessage,
       });
     }

@@ -193,7 +193,7 @@ export const AiPhotoMatcherView: React.FC<AiPhotoMatcherViewProps> = ({
     try {
       const payloadImages = await Promise.all(
         photos.map(async (photo, index) => {
-          const thumb = await createAiThumbnail(photo.dataUrl, 640);
+          const thumb = await createAiThumbnail(photo.dataUrl, 512);
           return {
             index,
             mimeType: thumb.mimeType,
@@ -247,6 +247,15 @@ export const AiPhotoMatcherView: React.FC<AiPhotoMatcherViewProps> = ({
             'เซสชันการยืนยันตัวตนหมดอายุหรือเบราว์เซอร์บล็อกคุกกี้ กรุณารีเฟรชหน้าเว็บ (F5) หรือเปิดในแท็บใหม่แล้วลองอีกครั้ง'
           );
         }
+        const isWarmupOrTimeout =
+          rawText.toLowerCase().includes('warmup') ||
+          rawText.toLowerCase().includes('starting') ||
+          rawText.toLowerCase().includes('waking');
+        if (isWarmupOrTimeout) {
+          throw new Error(
+            'เซิร์ฟเวอร์กำลังเตรียมพร้อมหรือใช้เวลาวิเคราะห์นานเกินกำหนด กรุณารอสักครู่แล้วกดวิเคราะห์ใหม่อีกครั้ง (หากอัปโหลดหลายรูป แนะนำให้แบ่งส่งครั้งละ 4–10 รูป)'
+          );
+        }
         const isSpaHtml = rawText.includes('ระบบบันทึกรายงาน 5ส');
         if (isSpaHtml) {
           throw new Error(
@@ -254,7 +263,7 @@ export const AiPhotoMatcherView: React.FC<AiPhotoMatcherViewProps> = ({
           );
         }
         throw new Error(
-          `ไม่สามารถเชื่อมต่อบริการ AI ได้ (HTTP ${response.status}, ${contentType || 'unknown'}) กรุณารีเฟรชหน้าเว็บแล้วลองใหม่อีกครั้ง`
+          'เซิร์ฟเวอร์กำลังเตรียมพร้อมหรือใช้งานหนาแน่นชั่วคราว กรุณารอสักครู่แล้วกดวิเคราะห์ใหม่อีกครั้ง'
         );
       }
 
